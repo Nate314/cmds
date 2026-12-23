@@ -26,6 +26,14 @@ function ConvertTo-FileUri([string]$Path) {
     return "file:///$encoded"
 }
 
+# Convert a Windows folder path to a vscode://file/ URI that opens it in VS Code. The
+# trailing slash marks the target as a folder rather than a file.
+function ConvertTo-VSCodeUri([string]$Path) {
+    $fileUri = ConvertTo-FileUri $Path
+    if (-not $fileUri) { return $null }
+    return ($fileUri -replace '^file:///', 'vscode://file/') + '/'
+}
+
 # Collapse the user's home directory prefix to "~", tolerating either slash style.
 function Format-HomePath([string]$Path) {
     if (-not $Path) { return $Path }
