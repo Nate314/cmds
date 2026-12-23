@@ -7,6 +7,7 @@ $script:StatusLineDotfile = Join-Path $PSScriptRoot '..\.dotfiles\.statusline'
 # network until the user opts in. The border is a layout option rather than a segment.
 $script:StatusLineItems = @(
     @{ Key = 'dir';    Label = 'Directory';     Default = $true }
+    @{ Key = 'vscode'; Label = 'Open in VS Code link'; Default = $true }
     @{ Key = 'model';  Label = 'Model';         Default = $true }
     @{ Key = 'branch'; Label = 'Git branch';    Default = $true }
     @{ Key = 'ctx';    Label = 'Context usage'; Default = $true }
@@ -24,6 +25,7 @@ $script:StatusLineItems = @(
 # that are toggled off or have no data are skipped, and a column with nothing left is dropped.
 $script:StatusLineStacks = @(
     ,@('dir', 'clock')
+    ,@('vscode')
     ,@('model', 'ctx')
     ,@('branch', 'lines')
     ,@('5h', '7d')

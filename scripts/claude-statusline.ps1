@@ -127,6 +127,12 @@ $sep = Format-ColorText '90' ' | '
 $segments = [ordered]@{}
 if ($show['dir']) { $segments['dir'] = $dir }
 
+# VS Code symbol + link (cyan) that opens the same folder as the dir segment in VS Code.
+$vscodeUri = ConvertTo-VSCodeUri $projectDir
+if ($show['vscode'] -and $vscodeUri) {
+    $segments['vscode'] = (Format-ColorText '36' '💻') + ' ' + (Format-Hyperlink $vscodeUri (Format-ColorText '36' 'VS Code'))
+}
+
 # Model symbol (bright blue) — only when Claude Code supplied it. Links to the model's
 # page on platform.claude.com.
 if ($show['model'] -and $model) {
