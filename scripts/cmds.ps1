@@ -10,12 +10,9 @@ $dotfilesDir = Join-Path $cmdsRoot '.dotfiles'
 # cdwork already uses for its work-directory target). Read its first non-comment line so
 # the table can show what it currently resolves to, plus how many more lines there are.
 function Get-DotfileConfig([string]$Name) {
-    $dotfile = Join-Path $dotfilesDir ".$Name"
-    if (-not (Test-Path $dotfile)) { return $null }
-    $lines = @(Get-Content $dotfile |
-        Where-Object { $_ -notmatch '^\s*#' -and $_.Trim() -ne '' })
+    $lines = @(Get-ConfigValues (Join-Path $dotfilesDir ".$Name"))
     if ($lines.Count -eq 0) { return $null }
-    $config = Format-HomePath $lines[0].Trim()
+    $config = Format-HomePath $lines[0]
     if ($lines.Count -gt 1) { $config += " (+$($lines.Count - 1) more)" }
     return $config
 }

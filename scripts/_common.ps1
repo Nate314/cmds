@@ -1,4 +1,4 @@
-# DESCRIPTION: Shared formatting helpers (colors, OSC 8 hyperlinks, path display) dot-sourced by other scripts in this repo — not a standalone command, so it has no .bat entry point.
+# DESCRIPTION: Shared helpers (colors, OSC 8 hyperlinks, path display, git status, config files) dot-sourced by other scripts in this repo — not a standalone command, so it has no .bat entry point.
 
 $e = [char]27
 $bel = [char]7
@@ -46,4 +46,62 @@ function Format-HomePath([string]$Path) {
         return '~' + $Path.Substring($normHome.Length)
     }
     return $Path
+}
+
+# Read a .dotfiles config file's values: every line that isn't blank or a # comment, trimmed.
+function Get-ConfigValues([string]$Path) {
+    if (-not (Test-Path $Path)) { return }
+    Get-Content $Path |
+        Where-Object { $_ -notmatch '^\s*#' -and $_.Trim() -ne '' } |
+        ForEach-Object { $_.Trim() }
+}
+
+# Build a link to a repo's page on github.com from its origin remote. Returns $null when
+# there's no origin or it isn't a github.com URL.
+function ConvertTo-GitHubRepoUrl([string]$RepoDir) {
+    $remote = git -C $RepoDir config --get remote.origin.url 2>$null
+    if (-not $remote) { return $null }
+    $httpsUrl = ($remote -replace '^git@github\.com:', 'https://github.com/') -replace '\.git$', ''
+    if ($httpsUrl -notmatch '^https://github\.com/') { return $null }
+    return $httpsUrl
+}
+
+# Build a link to a branch's page on github.com. Returns $null when there's no branch or the
+# repo isn't on github.com — a link to a branch's page only makes sense there, not on other
+# git hosts.
+function ConvertTo-GitHubBranchUrl([string]$RepoDir, [string]$BranchName) {
+    if (-not $BranchName) { return $null }
+    $repoUrl = ConvertTo-GitHubRepoUrl $RepoDir
+    if (-not $repoUrl) { return $null }
+    return "$repoUrl/tree/$(ConvertTo-EncodedUriPath $BranchName)"
+}
+
+# Branch, changed-file count, and commits ahead/behind the upstream (as of the last fetch).
+# Branch is $null when the folder can't be read as a repo. HasUpstream is false when the
+# branch was never pushed or its upstream branch is gone. --no-optional-locks keeps this from
+# taking index.lock and making a git command the user runs at the same moment fail.
+function Get-GitStatus([string]$RepoDir) {
+    $status = [PSCustomObject]@{ Branch = $null; HasUpstream = $false; Changed = 0; Ahead = 0; Behind = 0 }
+    foreach ($line in git --no-optional-locks -C $RepoDir status --porcelain=v2 --branch 2>$null) {
+        if ($line -match '^# branch\.head (.+)$') {
+            $status.Branch = $Matches[1]
+        } elseif ($line -match '^# branch\.ab \+(\d+) -(\d+)$') {
+            $status.HasUpstream = $true
+            $status.Ahead = [int]$Matches[1]
+            $status.Behind = [int]$Matches[2]
+        } elseif ($line -notlike '#*') {
+            $status.Changed++
+        }
+    }
+    return $status
+}
+
+# Format a Get-GitStatus result, e.g. "*3 ↑1 ↓2", with the parts that are zero left out.
+# Empty when the repo is clean and in sync.
+function Format-GitStatus($Status) {
+    $parts = @()
+    if ($Status.Changed) { $parts += Format-ColorText '93' "*$($Status.Changed)" }
+    if ($Status.Ahead) { $parts += Format-ColorText '96' "↑$($Status.Ahead)" }
+    if ($Status.Behind) { $parts += Format-ColorText '91' "↓$($Status.Behind)" }
+    return $parts -join ' '
 }

@@ -9,9 +9,7 @@ if (-not (Test-Path $dotfile)) {
     exit 1
 }
 
-$workDirs = @(Get-Content $dotfile |
-    Where-Object { $_ -notmatch '^\s*#' -and $_.Trim() -ne '' } |
-    ForEach-Object { $_.Trim() })
+$workDirs = @(Get-ConfigValues $dotfile)
 
 if ($workDirs.Count -eq 0) {
     Write-Host "No path found in $dotfile" -ForegroundColor Red

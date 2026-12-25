@@ -30,17 +30,23 @@ Restart your terminal for the change to take effect.
 cmds\
 ├── _run.ps1          # Single entry point for all commands
 ├── scripts\          # PowerShell implementation for each command
-│   ├── _common.ps1   # Shared formatting helpers (colors, hyperlinks); not a command itself
+│   ├── _common.ps1   # Shared helpers (colors, hyperlinks, git status, config files); not a command itself
 │   ├── _statusline-settings.ps1  # Status line item list and ON/OFF state; not a command itself
 │   ├── _prices.ps1   # Cached BTC/ETH/gold/silver prices; not a command itself
 │   ├── ls.ps1
 │   ├── cdwork.ps1
+│   ├── repos.ps1
+│   ├── port.ps1
+│   ├── openrepo.ps1
 │   └── setup.ps1
 ├── .dotfiles\        # User configuration files
-│   ├── .cdwork       # Work directory path(s) for cdwork
+│   ├── .cdwork       # Work directory path(s) for cdwork and repos
 │   └── .statusline   # Status line item ON/OFF state (created by claude-statusline-config)
 ├── ls.bat
 ├── cdwork.bat
+├── repos.bat
+├── port.bat
+├── openrepo.bat
 └── setup.bat
 ```
 
@@ -89,6 +95,36 @@ Number to go to (Enter to cancel):
 ```
 
 Paths support `~` shorthand for your home directory (e.g. `~\Documents\code`); it's resolved to a full absolute path before use, since `cmd.exe`'s `cd /d` doesn't understand `~` itself.
+
+### `repos`
+
+Lists every git repo under the directories in `~\cmds\.dotfiles\.cdwork`, with its branch, changed files (`*`), and commits ahead of (`↑`) and behind (`↓`) its upstream. A repo with nothing after its branch is clean and in sync. Names are Ctrl+clickable links to the folder.
+
+```
+C:/dev/mygithub/
+  api      main       *3 ↑1
+  website  new-theme  (no upstream)
+```
+
+It looks up to three folders deep and doesn't look inside repos it finds. It never fetches, so `↑` and `↓` are as of each repo's last `git fetch`. `(no upstream)` means the branch hasn't been pushed, or its branch on the remote is gone.
+
+### `port`
+
+Shows which program is listening on a TCP port, including its command line, and offers to stop it.
+
+```
+port 3000
+```
+
+It won't offer to stop Windows itself, or the processes that forward ports for Docker and WSL, since that would take down more than the one program. Stopping a program that runs as administrator needs an administrator terminal.
+
+### `openrepo`
+
+Opens the current repo's GitHub page in your default browser, at the current branch. If that branch isn't on GitHub yet, it opens the repo's main page. Only works when the `origin` remote is on github.com.
+
+```
+openrepo
+```
 
 ### `setup`
 
