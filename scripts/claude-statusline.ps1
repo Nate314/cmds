@@ -1,4 +1,4 @@
-# DESCRIPTION: Render a Claude Code statusline showing the session's launch directory, git branch, model, context usage, 5-hour/7-day rate-limit usage, and current date/time with colored symbol icons (reads Claude's JSON from stdin)
+# DESCRIPTION: Render a Claude Code statusline showing the session's launch directory, git branch, model, effort level, context usage, 5-hour/7-day rate-limit usage, and current date/time with colored symbol icons (reads Claude's JSON from stdin)
 
 # Emit UTF-8 so the symbol glyphs survive when Claude Code captures stdout.
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -72,6 +72,55 @@ function Get-CircleIcon([double]$Pct) {
     return '○'
 }
 
+# ANSI color for a 0-100 usage percentage: green, then yellow from 50, then red from 80.
+function Get-UsageColor([double]$Pct) {
+    if ($Pct -ge 80) { return '91' }
+    if ($Pct -ge 50) { return '93' }
+    return '92'
+}
+
+# Time left until a Unix timestamp as its two largest units, e.g. "3d4h", "1h12m", "45m".
+# Rounds up to the minute. Returns $null when there's no timestamp or it has passed.
+function Format-TimeUntil($UnixSeconds) {
+    if ($null -eq $UnixSeconds) { return $null }
+    $seconds = [double]$UnixSeconds - [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+    if ($seconds -le 0) { return $null }
+    $left = [TimeSpan]::FromMinutes([Math]::Ceiling($seconds / 60))
+    if ($left.Days -gt 0) { return "$($left.Days)d$($left.Hours)h" }
+    if ($left.Hours -gt 0) { return "$($left.Hours)h$($left.Minutes)m" }
+    return "$($left.Minutes)m"
+}
+
+# Rate-limit segment: usage percentage colored by level, plus the time until it resets.
+function Format-RateLimit([string]$Icon, [double]$Pct, [string]$Label, $ResetsAt) {
+    $color = Get-UsageColor $Pct
+    $text = "$Pct% $Label"
+    $left = Format-TimeUntil $ResetsAt
+    if ($left) { $text += " ($left)" }
+    return (Format-ColorText $color $Icon) + ' ' + (Format-ColorText $color $text)
+}
+
+# Changed-file count and commits ahead/behind the upstream, e.g. "*3 ↑1 ↓2", with the parts
+# that are zero left out. Empty when the repo is clean and in sync. Ahead/behind is as of the
+# last fetch. --no-optional-locks keeps this frequent background call from taking index.lock
+# and making a git command the user runs at the same moment fail.
+function Get-GitStatusText([string]$RepoDir) {
+    $changed = 0; $ahead = 0; $behind = 0
+    foreach ($line in git --no-optional-locks -C $RepoDir status --porcelain=v2 --branch 2>$null) {
+        if ($line -match '^# branch\.ab \+(\d+) -(\d+)$') {
+            $ahead = [int]$Matches[1]
+            $behind = [int]$Matches[2]
+        } elseif ($line -notlike '#*') {
+            $changed++
+        }
+    }
+    $parts = @()
+    if ($changed) { $parts += Format-ColorText '93' "*$changed" }
+    if ($ahead) { $parts += Format-ColorText '96' "↑$ahead" }
+    if ($behind) { $parts += Format-ColorText '91' "↓$behind" }
+    return $parts -join ' '
+}
+
 # Claude Code pipes a JSON object on stdin; fall back to the real cwd when run by hand.
 # Read via the $input pipeline variable, not [Console]::In — when this script runs under
 # `pwsh -File` invoked from Git Bash (as Claude Code does on Windows), Console.In does not
@@ -81,9 +130,12 @@ $cwd = $null
 $projectDir = $null
 $model = $null
 $modelId = $null
+$effort = $null
 $ctxPct = $null
 $fiveHourPct = $null
+$fiveHourResetsAt = $null
 $sevenDayPct = $null
+$sevenDayResetsAt = $null
 $linesAdded = $null
 $linesRemoved = $null
 $raw = $input | Out-String
@@ -95,9 +147,12 @@ if ($raw.Trim()) {
         $projectDir = $json.workspace.project_dir
         $model = $json.model.display_name
         $modelId = $json.model.id
+        $effort = $json.effort.level
         $ctxPct = $json.context_window.used_percentage
         $fiveHourPct = $json.rate_limits.five_hour.used_percentage
+        $fiveHourResetsAt = $json.rate_limits.five_hour.resets_at
         $sevenDayPct = $json.rate_limits.seven_day.used_percentage
+        $sevenDayResetsAt = $json.rate_limits.seven_day.resets_at
         $linesAdded = $json.cost.total_lines_added
         $linesRemoved = $json.cost.total_lines_removed
     } catch { }
@@ -140,30 +195,40 @@ if ($show['model'] -and $model) {
     $segments['model'] = (Format-ColorText '94' '🤖') + ' ' + $modelText
 }
 
+# Effort level (magenta) — only when Claude Code supplied it; it's absent for models that
+# don't support the effort parameter.
+if ($show['effort'] -and $effort) {
+    $segments['effort'] = (Format-ColorText '35' '🧠') + ' ' + (Format-ColorText '35' "$effort effort")
+}
+
 # Git branch symbol (bright green) — only when cwd is a repo. Links to the branch on
-# github.com when the repo's origin remote is a GitHub URL.
+# github.com when the repo's origin remote is a GitHub URL. Followed by the changed-file count
+# and ahead/behind, unless that's toggled off.
 $branch = if ($show['branch']) { git -C $cwd rev-parse --abbrev-ref HEAD 2>$null }
 if ($show['branch'] -and $LASTEXITCODE -eq 0 -and $branch) {
     $branchText = Format-ColorText '92' $branch
     $branchUrl = ConvertTo-GitHubBranchUrl $cwd $branch
     if ($branchUrl) { $branchText = Format-Hyperlink $branchUrl $branchText }
     $segments['branch'] = (Format-ColorText '92' '🌿') + ' ' + $branchText
+    $gitStatus = if ($show['gitstatus']) { Get-GitStatusText $cwd }
+    if ($gitStatus) { $segments['branch'] += ' ' + $gitStatus }
 }
 
-# Context usage — only when Claude Code supplied it (bright yellow). The icon itself
+# Context usage — only when Claude Code supplied it, colored by level. The icon itself
 # fills in from empty to full circle as usage climbs toward 100%.
 if ($show['ctx'] -and $null -ne $ctxPct) {
-    $segments['ctx'] = (Format-ColorText '93' (Get-CircleIcon $ctxPct)) + ' ' + (Format-ColorText '93' "$ctxPct% ctx")
+    $ctxColor = Get-UsageColor $ctxPct
+    $segments['ctx'] = (Format-ColorText $ctxColor (Get-CircleIcon $ctxPct)) + ' ' + (Format-ColorText $ctxColor "$ctxPct% ctx")
 }
 
-# 5-hour session and 7-day weekly rate-limit usage (bright yellow) — only present for
+# 5-hour session and 7-day weekly rate-limit usage, colored by level — only present for
 # Pro/Max subscribers, and only after the session's first API response, so either (or
 # both) can be absent.
 if ($show['5h'] -and $null -ne $fiveHourPct) {
-    $segments['5h'] = (Format-ColorText '93' '⏳') + ' ' + (Format-ColorText '93' "$fiveHourPct% 5h")
+    $segments['5h'] = Format-RateLimit '⏳' $fiveHourPct '5h' $fiveHourResetsAt
 }
 if ($show['7d'] -and $null -ne $sevenDayPct) {
-    $segments['7d'] = (Format-ColorText '93' '📅') + ' ' + (Format-ColorText '93' "$sevenDayPct% 7d")
+    $segments['7d'] = Format-RateLimit '📅' $sevenDayPct '7d' $sevenDayResetsAt
 }
 
 # Lines added (green) / removed (red) this session — only when Claude Code supplied them.
