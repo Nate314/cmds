@@ -8,15 +8,16 @@ $dotfilesDir = Join-Path $cmdsRoot '.dotfiles'
 
 # A command is "configured" when a matching .dotfiles\.<name> file exists (the convention
 # cdwork already uses for its work-directory target). Read its first non-comment line so
-# the table can show what it currently resolves to.
+# the table can show what it currently resolves to, plus how many more lines there are.
 function Get-DotfileConfig([string]$Name) {
     $dotfile = Join-Path $dotfilesDir ".$Name"
     if (-not (Test-Path $dotfile)) { return $null }
-    $line = Get-Content $dotfile |
-        Where-Object { $_ -notmatch '^\s*#' -and $_.Trim() -ne '' } |
-        Select-Object -First 1
-    if (-not $line) { return $null }
-    return Format-HomePath $line.Trim()
+    $lines = @(Get-Content $dotfile |
+        Where-Object { $_ -notmatch '^\s*#' -and $_.Trim() -ne '' })
+    if ($lines.Count -eq 0) { return $null }
+    $config = Format-HomePath $lines[0].Trim()
+    if ($lines.Count -gt 1) { $config += " (+$($lines.Count - 1) more)" }
+    return $config
 }
 
 $commands = Get-ChildItem -Path $cmdsRoot -Filter '*.bat' |
