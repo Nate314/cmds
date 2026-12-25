@@ -50,19 +50,6 @@ function ConvertTo-ModelUrl([string]$ModelId) {
     return "https://platform.claude.com/docs/en/models/$slug/overview"
 }
 
-# Build a link to a branch's page on github.com from the repo's origin remote. Returns
-# $null when there's no branch or remote, or the remote isn't a github.com URL — a link
-# to a branch's page only makes sense there, not on other git hosts.
-function ConvertTo-GitHubBranchUrl([string]$RepoDir, [string]$BranchName) {
-    if (-not $BranchName) { return $null }
-    $remote = git -C $RepoDir config --get remote.origin.url 2>$null
-    if (-not $remote) { return $null }
-    $httpsUrl = ($remote -replace '^git@github\.com:', 'https://github.com/') -replace '\.git$', ''
-    if ($httpsUrl -notmatch '^https://github\.com/') { return $null }
-    $encodedBranch = ConvertTo-EncodedUriPath $BranchName
-    return "$httpsUrl/tree/$encodedBranch"
-}
-
 # A circle glyph filled in proportionally to a 0-100 percentage, from empty to full.
 function Get-CircleIcon([double]$Pct) {
     if ($Pct -ge 88) { return '●' }
@@ -98,27 +85,6 @@ function Format-RateLimit([string]$Icon, [double]$Pct, [string]$Label, $ResetsAt
     $left = Format-TimeUntil $ResetsAt
     if ($left) { $text += " ($left)" }
     return (Format-ColorText $color $Icon) + ' ' + (Format-ColorText $color $text)
-}
-
-# Changed-file count and commits ahead/behind the upstream, e.g. "*3 ↑1 ↓2", with the parts
-# that are zero left out. Empty when the repo is clean and in sync. Ahead/behind is as of the
-# last fetch. --no-optional-locks keeps this frequent background call from taking index.lock
-# and making a git command the user runs at the same moment fail.
-function Get-GitStatusText([string]$RepoDir) {
-    $changed = 0; $ahead = 0; $behind = 0
-    foreach ($line in git --no-optional-locks -C $RepoDir status --porcelain=v2 --branch 2>$null) {
-        if ($line -match '^# branch\.ab \+(\d+) -(\d+)$') {
-            $ahead = [int]$Matches[1]
-            $behind = [int]$Matches[2]
-        } elseif ($line -notlike '#*') {
-            $changed++
-        }
-    }
-    $parts = @()
-    if ($changed) { $parts += Format-ColorText '93' "*$changed" }
-    if ($ahead) { $parts += Format-ColorText '96' "↑$ahead" }
-    if ($behind) { $parts += Format-ColorText '91' "↓$behind" }
-    return $parts -join ' '
 }
 
 # Claude Code pipes a JSON object on stdin; fall back to the real cwd when run by hand.
@@ -210,7 +176,7 @@ if ($show['branch'] -and $LASTEXITCODE -eq 0 -and $branch) {
     $branchUrl = ConvertTo-GitHubBranchUrl $cwd $branch
     if ($branchUrl) { $branchText = Format-Hyperlink $branchUrl $branchText }
     $segments['branch'] = (Format-ColorText '92' '🌿') + ' ' + $branchText
-    $gitStatus = if ($show['gitstatus']) { Get-GitStatusText $cwd }
+    $gitStatus = if ($show['gitstatus']) { Format-GitStatus (Get-GitStatus $cwd) }
     if ($gitStatus) { $segments['branch'] += ' ' + $gitStatus }
 }
 
