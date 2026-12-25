@@ -37,7 +37,7 @@ cmds\
 │   ├── cdwork.ps1
 │   └── setup.ps1
 ├── .dotfiles\        # User configuration files
-│   ├── .cdwork       # Work directory path for cdwork
+│   ├── .cdwork       # Work directory path(s) for cdwork
 │   └── .statusline   # Status line item ON/OFF state (created by claude-statusline-config)
 ├── ls.bat
 ├── cdwork.bat
@@ -73,13 +73,22 @@ ls [path]
 
 ### `cdwork`
 
-Changes the current directory to the configured work directory.
+Changes the current directory to the configured work directory. If more than one is configured, it lists them and asks which one to go to.
 
 ```
 cdwork
 ```
 
-Configure the work directory by editing `~\cmds\.dotfiles\.cdwork` — put the full path on a single line. Lines starting with `#` are ignored. The path supports `~` shorthand for your home directory (e.g. `~\Documents\code`); it's resolved to a full absolute path before use, since `cmd.exe`'s `cd /d` doesn't understand `~` itself.
+Configure the work directory by editing `~\cmds\.dotfiles\.cdwork` — put each full path on its own line. Lines starting with `#` are ignored. With one path, `cdwork` goes straight there. With several, it shows a numbered list; type a number, or press Enter to stay where you are:
+
+```
+Work directories
+ 1. C:/dev/mygithub/
+ 2. ~/Documents/code
+Number to go to (Enter to cancel):
+```
+
+Paths support `~` shorthand for your home directory (e.g. `~\Documents\code`); it's resolved to a full absolute path before use, since `cmd.exe`'s `cd /d` doesn't understand `~` itself.
 
 ### `setup`
 
@@ -91,7 +100,7 @@ setup
 
 ### `cmds`
 
-Lists every available command in a table: its name (Ctrl+click to open that command's script), its description (from the `# DESCRIPTION:` line in its script), and — for a command like `cdwork` that reads a `.dotfiles\.<name>` file — the value it's currently configured to. Any command following that `.dotfiles\.<name>` convention picks up this column automatically, with no changes needed to `cmds.ps1` itself.
+Lists every available command in a table: its name (Ctrl+click to open that command's script), its description (from the `# DESCRIPTION:` line in its script), and — for a command like `cdwork` that reads a `.dotfiles\.<name>` file — the value it's currently configured to (the first one, plus a count such as `(+2 more)`, if there are several). Any command following that `.dotfiles\.<name>` convention picks up this column automatically, with no changes needed to `cmds.ps1` itself.
 
 ```
 cmds
