@@ -4,12 +4,15 @@ $script:StatusLineDotfile = Join-Path $PSScriptRoot '..\.dotfiles\.statusline'
 
 # Every item the status line can render, in display order. Default is the state used when
 # the dotfile has no entry for the item; price items default OFF so nothing touches the
-# network until the user opts in. The border is a layout option rather than a segment.
+# network until the user opts in. Two entries aren't segments of their own: gitstatus adds to
+# the branch segment, and border is a layout option.
 $script:StatusLineItems = @(
     @{ Key = 'dir';    Label = 'Directory';     Default = $true }
     @{ Key = 'vscode'; Label = 'Open in VS Code link'; Default = $true }
     @{ Key = 'model';  Label = 'Model';         Default = $true }
+    @{ Key = 'effort'; Label = 'Effort level';  Default = $true }
     @{ Key = 'branch'; Label = 'Git branch';    Default = $true }
+    @{ Key = 'gitstatus'; Label = 'Git changes and ahead/behind (on the branch item)'; Default = $true }
     @{ Key = 'ctx';    Label = 'Context usage'; Default = $true }
     @{ Key = '5h';     Label = '5-hour usage';  Default = $true }
     @{ Key = '7d';     Label = '7-day usage';   Default = $true }
@@ -25,7 +28,7 @@ $script:StatusLineItems = @(
 # that are toggled off or have no data are skipped, and a column with nothing left is dropped.
 $script:StatusLineStacks = @(
     ,@('dir', 'clock')
-    ,@('vscode')
+    ,@('vscode', 'effort')
     ,@('model', 'ctx')
     ,@('branch', 'lines')
     ,@('5h', '7d')
