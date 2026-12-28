@@ -28,8 +28,8 @@ $script:StatusLineItems = @(
 # that are toggled off or have no data are skipped, and a column with nothing left is dropped.
 $script:StatusLineStacks = @(
     ,@('dir', 'clock')
-    ,@('vscode', 'effort')
-    ,@('model', 'ctx')
+    ,@('vscode', 'ctx')
+    ,@('model', 'effort')
     ,@('branch', 'lines')
     ,@('5h', '7d')
     ,@('crypto', 'metals')

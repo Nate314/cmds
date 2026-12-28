@@ -142,7 +142,9 @@ $dir = (Format-ColorText '33' '📁') + ' ' + $dirText
 # Clock symbol (green) + date/time (bright magenta)
 $time = (Format-ColorText '32' '🕒') + ' ' + (Format-ColorText '95' $now.ToString('yyyy-MM-dd HH:mm:ss'))
 
-$sep = Format-ColorText '90' ' | '
+# Inside the border, separators are box-drawing lines so they join up with its edges.
+$sepChar = if ($show['border']) { [string][char]0x2502 } else { '|' }
+$sep = Format-ColorText '90' " $sepChar "
 # Keyed by item so the layout can group related segments; insertion order is the
 # single-line display order.
 $segments = [ordered]@{}
@@ -253,12 +255,19 @@ function Get-RowMajorGrid([string[]]$Segments, [int]$Rows) {
 }
 
 # Stacked grid: each column of $Stacks (keys of related items) becomes a column holding
-# whichever of those segments are present; columns with none present are dropped.
-function Get-StackedGrid($Segments, $Stacks) {
+# whichever of those segments are present; columns with none present are dropped. With
+# -PairSingles, columns left with one segment are combined two at a time to save width.
+function Get-StackedGrid($Segments, $Stacks, [switch]$PairSingles) {
     $grid = @()
+    $single = -1  # Index of a one-segment column still waiting for a partner
     foreach ($stack in $Stacks) {
         $column = @($stack | Where-Object { $Segments.Contains($_) } | ForEach-Object { $Segments[$_] })
-        if ($column.Count -gt 0) { $grid += , $column }
+        if ($column.Count -eq 0) { continue }
+        if ($PairSingles -and $column.Count -eq 1) {
+            if ($single -ge 0) { $grid[$single] += $column; $single = -1; continue }
+            $single = $grid.Count
+        }
+        $grid += , $column
     }
     return , $grid
 }
@@ -274,18 +283,19 @@ function Get-GridWidth($Grid, [int]$SepWidth) {
 }
 
 # Render a grid to one string per row, padding each cell to its column's width so the
-# separators line up across rows. The last cell in a row is left unpadded.
-function Format-Grid($Grid, [string]$Sep) {
+# separators line up across rows. The last cell in a row is left unpadded and missing trailing
+# cells are dropped, unless -FillRows is given: then every row spans the full grid width.
+function Format-Grid($Grid, [string]$Sep, [switch]$FillRows) {
     $widths = Get-GridColumnWidths $Grid
     $rowCount = ($Grid | ForEach-Object { $_.Count } | Measure-Object -Maximum).Maximum
     $lines = @()
     for ($r = 0; $r -lt $rowCount; $r++) {
         $cells = @()
         $lastCol = -1
-        for ($c = 0; $c -lt $Grid.Count; $c++) { if ($r -lt $Grid[$c].Count) { $lastCol = $c } }
+        for ($c = 0; $c -lt $Grid.Count; $c++) { if ($FillRows -or $r -lt $Grid[$c].Count) { $lastCol = $c } }
         for ($c = 0; $c -le $lastCol; $c++) {
             if ($r -ge $Grid[$c].Count) { $cells += ' ' * $widths[$c]; continue }
-            $pad = if ($c -eq $lastCol) { 0 } else { $widths[$c] - (Get-VisibleLength $Grid[$c][$r]) }
+            $pad = if ($c -eq $lastCol -and -not $FillRows) { 0 } else { $widths[$c] - (Get-VisibleLength $Grid[$c][$r]) }
             $cells += $Grid[$c][$r] + (' ' * $pad)
         }
         $lines += ($cells -join $Sep)
@@ -294,35 +304,41 @@ function Format-Grid($Grid, [string]$Sep) {
 }
 
 # Pick the first layout that fits $MaxWidth: everything on one line; else related items
-# stacked into columns; else a plain row-major grid with as few rows as possible (one
-# segment per row when nothing narrower fits).
+# stacked into columns; else the same with leftover single items paired up; else a plain
+# row-major grid of 3+ rows, as few as possible (one segment per row when nothing narrower
+# fits). Two rows always come from the stacks, so related items stay above one another.
 function Select-StatusLineGrid($Segments, [string]$Sep, [int]$MaxWidth) {
     $sepWidth = Get-VisibleLength $Sep
     $values = @($Segments.Values)
-    $candidates = @((Get-RowMajorGrid $values 1), (Get-StackedGrid $Segments $script:StatusLineStacks))
+    $candidates = @(
+        (Get-RowMajorGrid $values 1),
+        (Get-StackedGrid $Segments $script:StatusLineStacks),
+        (Get-StackedGrid $Segments $script:StatusLineStacks -PairSingles)
+    )
     foreach ($grid in $candidates) {
         if ($grid.Count -gt 0 -and (Get-GridWidth $grid $sepWidth) -le $MaxWidth) { return , $grid }
     }
-    for ($rows = 2; $rows -lt $values.Count; $rows++) {
+    for ($rows = 3; $rows -lt $values.Count; $rows++) {
         $grid = Get-RowMajorGrid $values $rows
         if ((Get-GridWidth $grid $sepWidth) -le $MaxWidth) { return , $grid }
     }
     return , (Get-RowMajorGrid $values $values.Count)
 }
 
-# Draw a rounded box around $Lines, padding each to the widest so the right edge lines up.
-function Format-RoundedBorder([string[]]$Lines) {
-    $inner = ($Lines | ForEach-Object { Get-VisibleLength $_ } | Measure-Object -Maximum).Maximum
-    $horizontal = [string][char]0x2500 * ($inner + 2)
+# Render a grid inside a rounded box whose top and bottom edges have a junction at each column
+# separator. $Sep must be 3 columns wide (a line with a space either side) for them to line up.
+function Format-BorderedGrid($Grid, [string]$Sep) {
+    # One run of horizontal line per column: the cell plus the space on each side of it.
+    $runs = @(Get-GridColumnWidths $Grid | ForEach-Object { [string][char]0x2500 * ($_ + 2) })
     $vertical = Format-ColorText '90' ([string][char]0x2502)
-    $top = Format-ColorText '90' "$([char]0x256D)$horizontal$([char]0x256E)"
-    $bottom = Format-ColorText '90' "$([char]0x2570)$horizontal$([char]0x256F)"
-    $body = $Lines | ForEach-Object { "$vertical $_$(' ' * ($inner - (Get-VisibleLength $_))) $vertical" }
+    $top = Format-ColorText '90' "$([char]0x256D)$($runs -join [char]0x252C)$([char]0x256E)"
+    $bottom = Format-ColorText '90' "$([char]0x2570)$($runs -join [char]0x2534)$([char]0x256F)"
+    $body = Format-Grid $Grid $Sep -FillRows | ForEach-Object { "$vertical $_ $vertical" }
     return @($top) + @($body) + @($bottom)
 }
 
 if ($segments.Count -gt 0) {
-    $lines = Format-Grid (Select-StatusLineGrid $segments $sep $columns) $sep
-    if ($show['border']) { $lines = Format-RoundedBorder $lines }
+    $grid = Select-StatusLineGrid $segments $sep $columns
+    $lines = if ($show['border']) { Format-BorderedGrid $grid $sep } else { Format-Grid $grid $sep }
     $lines | ForEach-Object { Write-Output $_ }
 }
